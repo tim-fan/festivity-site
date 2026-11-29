@@ -4,7 +4,7 @@
 // time and the resume pointer are saved (IndexedDB 'light-mapper').
 const $ = (id) => document.getElementById(id);
 const MILE = 1609.34, BIN = 20, COVER_M = 20, RON = 25, ROFF = 35;
-const VERSION = 'mapper-2026-11-28.4';
+const VERSION = 'mapper-2026-11-29.1';
 const Q = new URLSearchParams(location.search);
 
 // ---------- storage ----------
@@ -35,7 +35,7 @@ class RouteModel {
     this.total = this.R[this.R.length - 1][2];
     const R = this.R; this.LAT0 = R[0][0]; this.LON0 = R[0][1]; this.KX = 111320 * Math.cos(this.LAT0 * Math.PI / 180); this.KY = 110540;
     this.RX = R.map((p) => this.xy(p[0], p[1]));
-    this.nBins = Math.ceil(this.total / BIN) + 1;
+    this.nBins = Math.max(1, Math.ceil(this.total / BIN));   // no bin past the end (the old +1 capped coverage at 99.7%)
     // grid over route segments (for coverage marking)
     this.RG = new Map(); const C = 50;
     for (let i = 1; i < R.length; i++) this.gridAdd(this.RG, C, this.RX[i - 1], this.RX[i], i);
@@ -60,7 +60,7 @@ class RouteModel {
     for (const i of this.near(this.RG, 50, p)) { const r = proj(p, this.RX[i - 1], this.RX[i]);
       if (r.d < COVER_M) { const d = this.R[i - 1][2] + r.t * (this.R[i][2] - this.R[i - 1][2]); ds.push(d);
         let from = Math.floor(d / BIN); if (prev) for (const pd of prev) if (d - pd > 0 && d - pd <= 80) from = Math.min(from, Math.floor(pd / BIN));
-        for (let b = from; b <= Math.floor(d / BIN); b++) if (!bins[b]) { bins[b] = 1; hit = true; } } }
+        for (let b = from; b <= Math.min(this.nBins - 1, Math.floor(d / BIN)); b++) if (!bins[b]) { bins[b] = 1; hit = true; } } }
     if (prev) { prev.length = 0; prev.push(...ds); }
     return hit; }
   snapNet(p, prior) { let best = null;
@@ -73,7 +73,11 @@ class RouteModel {
   streetAt(d) { for (let i = this.M.length - 1; i >= 0; i--) if (this.M[i].d <= d) return this.M[i].street; return ''; }
   amberEnd(here) { const M = this.M; let end = Math.min(this.total, here + MILE), turns = 0;
     for (const m of M) { if (m.d <= here + 3) continue; if (m.d >= end) break;
-      if (m.type === 'uturn') { end = m.d; break; } if (m.type === 'left' || m.type === 'right') { if (++turns === 2) { end = m.d; break; } } }
+      if (m.type === 'uturn') { end = m.d; break; }
+      if (m.type === 'left' || m.type === 'right') { if (++turns >= 2) {
+        // quick successive turns: keep going while the next move (turn or U-turn) comes within 150 m, so what follows is visible
+        const nx = M[M.indexOf(m) + 1]; if (nx && ['left', 'right', 'uturn'].includes(nx.type) && nx.d - m.d < 150) continue;
+        end = m.d; break; } } }
     const i0 = this.idxAt(here), i1 = this.idxAt(end);
     for (let j = i0 + 1; j <= i1; j++) for (let i = i0; i < j; i++) { if (this.R[j][2] - this.R[i][2] < 60) break; if (Math.hypot(this.RX[i][0] - this.RX[j][0], this.RX[i][1] - this.RX[j][1]) < 12) return this.R[j - 1][2]; }
     return end; }
@@ -151,13 +155,14 @@ async function renderHome() {
 }
 
 // ---------- offline map: style (with a plain fallback) + all tiles/fonts/icons around a route ----------
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty', RUNTIME_CACHE = 'light-mapper-runtime';
-const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#ece8e0' } }] };
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark',   // dark: the app is used at night
+      RUNTIME_CACHE = 'light-mapper-runtime';
+const FALLBACK_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1d1f24' } }] };
 async function loadStyle() {
   try { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000); const r = await fetch(STYLE_URL, { signal: ctl.signal }); clearTimeout(t); if (!r.ok) throw new Error(r.status); return await r.json(); }
   catch (e) { console.warn('map style unavailable, using plain background', e); return FALLBACK_STYLE; }
 }
-const offlineKey = (id) => 'mapper-offline-' + id;
+const offlineKey = (id) => 'mapper-offline-dark-' + id;   // new key: re-cache tiles/fonts for the dark style
 const offlineBusy = new Set();
 async function cacheRouteOffline(bundle, id, show) {
   if (!navigator.onLine || offlineBusy.has(id) || !('caches' in window)) return; offlineBusy.add(id);
@@ -225,6 +230,9 @@ async function openRoute(entry) {
     const prev = []; for (const f of fixes) { const p = snap.fix(f.lat, f.lon, f.hdg, f.spd); model.cover(bins, p, prev); }
     const lastFixT = fixes.length ? fixes[fixes.length - 1].t : 0;
     s0 = pin.ptrAt > lastFixT ? pin.ptr : snap.s;
+    // don't resume on a stretch that's already covered (e.g. the way back out of a dead end): jump to the next uncovered bin
+    const b0 = Math.min(model.nBins - 1, Math.floor(s0 / BIN));
+    if (bins[b0]) { const nu = bins.findIndex((v, i) => i > b0 && !v); s0 = nu < 0 ? model.total : nu * BIN; }
   }
   S = { entry, pin, demo, model, bins, snap: new Snapper(model, s0), skippedNote: false, lastSave: 0, scrubT: null, zoomMode: 'all', following: true,
         view: null, lastDrawn: -1, dirty: true, speedup: 12, sim: null, offAnnounced: false, prevCov: [], tick: 0, gmaps: false, fixT: 0, spd: 0 };
@@ -251,10 +259,14 @@ function predS() {
   if (!S || S.snap.mode !== 'on' || !S.fixT || !(S.spd > 1)) return S ? S.snap.s : 0;
   const age = Math.min(3, Math.max(0, (Date.now() - S.fixT) / 1000)); return Math.min(S.model.total, S.snap.s + Math.min(40, S.spd * age));
 }
+const FINISH_M = 30;   // pointer this close to the end = route complete
+const isDone = () => S && S.snap.s >= S.model.total - FINISH_M;
 function step(lat, lon, hdg, spd) {
-  const before = S.snap.mode, p = S.snap.fix(lat, lon, hdg, spd);
+  const before = S.snap.mode, wasDone = isDone(), p = S.snap.fix(lat, lon, hdg, spd);
   if (S.model.cover(S.bins, p, S.prevCov)) S.dirty = true;
-  if (before !== S.snap.mode) { S.dirty = true;
+  if (!wasDone && isDone() && !S.demo) { S.dirty = true; voice.say('Route complete.', true); }
+  if (before !== S.snap.mode && isDone()) S.dirty = true;   // finished: wandering off the end is fine, say nothing
+  else if (before !== S.snap.mode) { S.dirty = true;
     if (S.snap.mode === 'off') { if (!S.gmaps) voice.say('Off route. Head back to the route.', true); }
     else { voice.say(S.gmaps ? 'Back on route. You can end Google Maps navigation now.' : 'Back on route.', true); S.gmaps = false; } }
   announce(spd);
@@ -262,7 +274,7 @@ function step(lat, lon, hdg, spd) {
   redraw();
 }
 function announce(spd) {
-  if (S.snap.mode !== 'on' || S.scrubT != null || S.gmaps) return;
+  if (S.snap.mode !== 'on' || S.scrubT != null || S.gmaps || isDone()) return;
   const M = S.model.M, s = S.snap.s; const mi = M.findIndex((m) => m.d > s - 3); if (mi < 0) return;
   const v = Math.max(3, (spd || 0) * (S.demo ? S.speedup : 1)), d = M[mi].d - predS(), m = M[mi];
   // announce by time to the turn (allowing ~1.5 s for GPS lag + speech), not a fixed distance
@@ -343,10 +355,13 @@ function setArrow(t) { const p = { straight: 'M32 56V14M18 28l14-14 14 14', righ
   uturn: 'M22 56V26a10 10 0 0 1 20 0v20M32 38l10 10 10-10', back: 'M32 10a22 22 0 1 0 0.1 0M32 20v14l9 6', eye: 'M6 32q26-26 52 0q-26 26-52 0zM32 25a7 7 0 1 0 .1 0', flag: 'M18 58V8M18 10h28l-6 9 6 9H18' }[t] || '';
   $('arrow').innerHTML = `<path d="${p}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`; }
 function banner() {
-  const T = $('turn'), m = S.model, s = S.snap.s; T.className = ''; $('b-gmaps').hidden = !(S.snap.mode === 'off' && S.scrubT == null);
+  const T = $('turn'), m = S.model, s = S.snap.s; T.className = ''; $('b-gmaps').hidden = !(S.snap.mode === 'off' && S.scrubT == null && !isDone());
   $('mode').textContent = S.snap.mode === 'on' ? 'route' : 'off route'; $('modesub').textContent = S.snap.mode === 'on' ? 'snapped to planned route' : `snapped to ${S.snap.road}`;
   if (S.scrubT != null) { T.className = 'preview'; setArrow('eye'); const dd = S.scrubT - s; $('dist').textContent = (dd >= 0 ? '+' : '−') + fmt(Math.abs(dd));
     $('txt').textContent = 'Preview: ' + (m.streetAt(S.scrubT) || 'route'); $('then').textContent = dd >= 0 ? 'Skip to here jumps ahead (anything undriven shows red)' : 'Back to here lets you redo from this point'; return; }
+  if (isDone() && S.scrubT == null) { T.className = 'done'; setArrow('flag'); $('mode').textContent = 'complete'; $('modesub').textContent = 'route finished';
+    const cov = S.bins.reduce((a, b) => a + b, 0) / m.nBins; $('dist').textContent = 'Route complete';
+    $('txt').textContent = `${(100 * cov).toFixed(cov >= 0.9995 ? 0 : 1)}% covered`; $('then').textContent = cov < 0.9995 ? 'Red bits on the timeline were missed; drive them or call it done.' : 'All done. Thanks!'; return; }
   if (S.snap.mode === 'off') { T.className = 'off'; setArrow('back'); const t = m.pt(s), d = S.snap.snapped ? Math.hypot(S.snap.snapped[0] - t[0], S.snap.snapped[1] - t[1]) : 0;
     $('dist').textContent = fmt(d); $('txt').textContent = S.gmaps ? 'Following Google Maps back to the route' : `Off route (on ${S.snap.road}). Head back to the route`;
     $('then').textContent = S.gmaps ? 'This app stays quiet until you’re back. End Google Maps navigation when you arrive.' : 'Can’t get back? Use the timeline to skip ahead.'; return; }
