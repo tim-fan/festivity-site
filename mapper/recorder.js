@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   maxClipSeconds: 3000, // 3000 only in the 2 fps modes; 30 fps modes are capped to 1500 automatically
   exposure: 'manual', // 'manual' | 'auto'
   iso: 3200, // 2026-11-28: brighter for presentation; Tim accepted the extra bulb clipping (5-18% fully white at 3200 vs ~0% at 2000)
-  shutterDen: 125, // 1/125 s: sharp at 15-25 mph; lights measured at ISO 1600 1/160 were well exposed, this is ~2/3 stop brighter
+  shutterDen: 80, // 1/80 s (Tim, 2026-11-30, after a test clip): ~20% brighter than 1/125 with no visible extra blur at 15-25 mph; auto chose much slower and smeared
   fNumber: 210, // f/2.1 always: widest aperture, most light; no depth-of-field cost at house distances
   beepVolume: 0, // camera beeps on clip start/stop; silence them
   setClock: false, // camera clock setting disabled until verified safe (suspect in a camera hang)
