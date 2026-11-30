@@ -4,7 +4,7 @@
 // time and the resume pointer are saved (IndexedDB 'light-mapper').
 const $ = (id) => document.getElementById(id);
 const MILE = 1609.34, BIN = 20, COVER_M = 20, RON = 25, ROFF = 35;
-const VERSION = 'mapper-2026-11-29.1';
+const VERSION = 'mapper-2026-11-30.1';
 const Q = new URLSearchParams(location.search);
 
 // ---------- storage ----------
@@ -139,6 +139,13 @@ function miniMap(bundle, bins) {
 async function renderHome() {
   await loadCatalogue();
   const el = $('cards'); el.innerHTML = '';
+  { // free mapping: no route, no navigation, just record and show the trail
+    const fs = freeStart(), fx = fs ? await fixesSince(fs) : [], tr = trailOf(fx), card = document.createElement('div'); card.className = 'rcard';
+    const svg = tr.dist > 30 ? miniMap({ nav: { route: tr.route } }, new Uint8Array(tr.route.length ? Math.ceil(tr.dist / BIN) + 1 : 1).fill(1)) : '<svg viewBox="0 0 300 150"><text x="150" y="82" text-anchor="middle" font-size="40">🚗</text></svg>';
+    card.innerHTML = `${svg}<div class="body"><div class="name">Free mapping<span class="tag">no route</span></div><div class="meta">Record anywhere without navigation. The map shows where you’ve driven.</div>
+      <div class="pct">${fs && tr.dist > 30 ? `${(tr.dist / MILE).toFixed(1)} mi driven since ${new Date(fs).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'No trail yet'}</div></div>`;
+    card.onclick = () => openFree(); el.appendChild(card);
+  }
   for (const entry of catalogue) {
     const pin = await dbGet(mdb, 'pins', entry.id);
     const card = document.createElement('div'); card.className = 'rcard';
@@ -150,7 +157,7 @@ async function renderHome() {
     card.onclick = () => openRoute(entry);
     el.appendChild(card);
   }
-  if (!catalogue.length) el.innerHTML = '<div class="sub">No routes yet. Add one from a file.</div>';
+  if (!catalogue.length) el.insertAdjacentHTML('beforeend', '<div class="sub">No routes yet. Add one from a file.</div>');
   for (const entry of catalogue) if (!localStorage.getItem(offlineKey(entry.id))) fetchBundle(entry).then((b) => cacheRouteOffline(b, entry.id, false)).catch(() => {});
 }
 
@@ -247,12 +254,12 @@ async function openRoute(entry) {
   if (!demo && s0 > 0) voice.say(`Resuming at ${(s0 / MILE).toFixed(1)} miles. ${model.streetAt(s0) || ''}`);
 }
 function closeRoute() {
-  window.removeEventListener('gpsfix', onGpsFix);
+  window.removeEventListener('gpsfix', onGpsFix); document.body.classList.remove('free');
   if (S?.sim) S.sim.stop = true;
   speechSynthesis?.cancel(); S = null;
   $('mapscr').hidden = true; $('home').hidden = false; document.body.classList.remove('onmap'); camTab(false); renderHome();
 }
-function onGpsFix(e) { const f = e.detail; if (!S || S.demo) return; S.fixT = f.t || Date.now(); S.spd = f.spd || 0; step(f.lat, f.lon, f.hdg, f.spd); }
+function onGpsFix(e) { const f = e.detail; if (S?.free) return freeStep(f); if (!S || S.demo) return; S.fixT = f.t || Date.now(); S.spd = f.spd || 0; step(f.lat, f.lon, f.hdg, f.spd); }
 // Where the car is now, not where the last GPS fix said it was: advance along the route by speed x fix age
 // (fix age includes GPS latency), capped at 40 m / 3 s so a stale fix never runs away.
 function predS() {
@@ -316,9 +323,14 @@ async function setupMap() {
   cc.addEventListener('wheel', () => setFollow(false), { capture: true, passive: true });
 }
 function setFollow(on) { if (!S) return; S.following = on; $('recenter').hidden = on;
+  if (on && S.free) { if (S.pos) S.view = { lng: S.pos[1], lat: S.pos[0], brg: S.heading }; return; }
   if (on) { const q = S.scrubT != null ? S.model.ll(...S.model.pt(S.scrubT)) : S.model.ll(...S.snap.snapped); S.view = { lng: q[1], lat: q[0], brg: S.scrubT != null ? S.model.brg(S.scrubT) : S.snap.heading }; } }
 function camera() {
-  if (S && S.following && S.snap.snapped && mapReady) {
+  if (S && S.free && S.following && S.pos && mapReady && S.view) {
+    const a = .15, v = S.view; v.lng += (S.pos[1] - v.lng) * a; v.lat += (S.pos[0] - v.lat) * a; const db = ((S.heading - v.brg + 540) % 360) - 180; v.brg = (v.brg + db * .08 + 360) % 360;
+    const topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
+    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: innerHeight < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: innerHeight - botY, left: 0, right: 0 } });
+  } else if (S && !S.free && S.following && S.snap.snapped && mapReady) {
     const m = S.model, ps = predS(), live = S.scrubT == null && S.snap.mode === 'on' && ps > S.snap.s;
     if (live) { const c = m.ll(...m.pt(ps)); car.setLngLat([c[1], c[0]]); car.setRotation(m.brg(ps)); if (++S.tick % 15 === 0) banner(); }
     const q = S.scrubT != null ? m.ll(...m.pt(S.scrubT)) : (live ? m.ll(...m.pt(ps)) : m.ll(...S.snap.snapped)), hd = S.scrubT != null ? m.brg(S.scrubT) : (live ? m.brg(ps) : S.snap.heading), a = .15, v = S.view;
@@ -334,6 +346,7 @@ function runs(bins, s) { const out = { done: [], skipped: [], todo: [] }; let cu
   for (let b = 0; b < bins.length; b++) { const c = cls(b); if (c !== cur) { if (cur) out[cur].push([a, b * BIN]); cur = c; a = b * BIN; } }
   if (cur) out[cur].push([a, bins.length * BIN]); return out; }
 function redraw(force) {
+  if (S?.free) return freeRedraw();
   if (!S || !mapReady) return; const m = S.model, s = S.snap.s;
   if (S.snap.snapped) { const q = m.ll(...S.snap.snapped); car.setLngLat([q[1], q[0]]); car.setRotation(S.snap.heading); }
   if (!force && !S.dirty && Math.abs(s - S.lastDrawn) < 3) { banner(); return; }
@@ -348,7 +361,7 @@ function redraw(force) {
   $('pctsub').textContent = `covered${skippedLen > 0.05 * MILE ? ` · ${(skippedLen / MILE).toFixed(1)} mi skipped` : ''}${S.demo ? ' (demo)' : ''}`;
   const hc = m.H.filter((h) => h[2] >= 0 && S.bins[Math.floor(h[2] / BIN)]).length;
   $('houses').textContent = m.H.length ? hc.toLocaleString() : '–'; $('housesub').textContent = m.H.length ? `houses of ${m.H.length.toLocaleString()}` : 'houses (n/a)';
-  $('left').textContent = (R.todo.concat(R.skipped).reduce((t, [a, b]) => t + b - a, 0) / MILE).toFixed(1);
+  $('leftsub').textContent = 'miles to go'; $('left').textContent = (R.todo.concat(R.skipped).reduce((t, [a, b]) => t + b - a, 0) / MILE).toFixed(1);
   banner(); drawBar();
 }
 function setArrow(t) { const p = { straight: 'M32 56V14M18 28l14-14 14 14', right: 'M20 56V34q0-10 10-10h20M40 14l10 10-10 10', left: 'M44 56V34q0-10-10-10H14M24 14 14 24l10 10',
@@ -375,7 +388,7 @@ const bar = $('bar'), bctx = bar.getContext('2d');
 function win() { const m = S.model; if (S.zoomMode === 'all') return [0, m.total]; const w = +S.zoomMode * MILE, c = S.scrubT != null ? S.scrubT : S.snap.s;
   let a = Math.max(0, c - w / 2), b = Math.min(m.total, a + w); a = Math.max(0, b - w); return [a, b]; }
 function drawBar() {
-  if (!S) return; const W = bar.clientWidth, Hh = bar.clientHeight; if (!W) return; if (bar.width !== W * 2) { bar.width = W * 2; bar.height = Hh * 2; }
+  if (!S || S.free) return; const W = bar.clientWidth, Hh = bar.clientHeight; if (!W) return; if (bar.width !== W * 2) { bar.width = W * 2; bar.height = Hh * 2; }
   const g = bctx, m = S.model, s = S.snap.s; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, W, Hh);
   const [a, b] = win(), X = (d) => (d - a) / (b - a) * W, R = runs(S.bins, s);
   g.fillStyle = '#4a4f57'; g.fillRect(0, 14, W, 16);
@@ -397,7 +410,7 @@ function endScrub() { if (!S) return; S.scrubT = null; ghost.remove(); ['skip', 
 function jumpTo(t) { const sn = S.snap; sn.s = t; sn.mode = 'on'; sn.offCnt = 0; sn.snapped = S.model.pt(t); sn.heading = S.model.brg(t); voice.said.clear();
   if (S.pin && !S.demo) { S.pin.ptr = t; S.pin.ptrAt = Date.now(); dbPut(mdb, 'pins', S.pin); } if (S.sim) S.sim.s = t; endScrub(); }
 let dragging = false, lastX = 0;
-bar.addEventListener('pointerdown', (e) => { if (!S) return; dragging = true; bar.setPointerCapture(e.pointerId); lastX = e.clientX;
+bar.addEventListener('pointerdown', (e) => { if (!S || S.free) return; dragging = true; bar.setPointerCapture(e.pointerId); lastX = e.clientX;
   const r = bar.getBoundingClientRect(), [a, b] = win(); if (S.zoomMode === 'all') scrubTo(a + (e.clientX - r.left) / r.width * (b - a)); else if (S.scrubT == null) scrubTo(S.snap.s); });
 bar.addEventListener('pointermove', (e) => { if (!dragging || !S) return; const r = bar.getBoundingClientRect(), [a, b] = win();
   if (S.zoomMode === 'all') { scrubTo(a + (e.clientX - r.left) / r.width * (b - a)); return; } const dx = e.clientX - lastX; lastX = e.clientX; scrubTo(S.scrubT - dx / r.width * (b - a)); });
@@ -436,6 +449,7 @@ $('b-gmaps').onclick = () => { if (!S) return; S.gmaps = true; banner(); const q
   window.open(`https://www.google.com/maps/dir/?api=1&destination=${q[0].toFixed(6)},${q[1].toFixed(6)}&travelmode=driving&dir_action=navigate`, '_blank'); };
 $('b-voice').onclick = () => { voice.set(!voice.on); if (voice.on) voice.say('Voice on.'); };
 $('b-menu').onclick = async () => {
+  if (S?.free) return freeMenu();
   if (!S) return; const newer = catalogue.find((c) => c.id === S.entry.id);
   const choice = await modal(S.entry.name, S.demo ? 'Demo mode: progress isn’t saved.' : `Started ${new Date(S.pin.runStart).toLocaleString()}. Progress comes from the GPS log since then.${newer && newer.version !== S.pin.version ? ' A newer version of this route is available; resetting progress switches to it.' : ''}`,
     [['Export GPS data', 'sec', 'export'], ...(S.demo ? [] : [['Reset progress…', 'warn', 'reset']]), ['Close', '', null]]);
@@ -478,6 +492,64 @@ function gpxToBundle(text) {
   }
   return { nav: { route, maneuvers: man.map(({ d, type, text, street }) => ({ d, type, text, street })), houses: [] } };
 }
+
+// ---------- free mapping: record anywhere, no route or navigation; the map shows the trail driven ----------
+// The trail is the recorder's GPS log since the trail start (localStorage), so it survives reloads; "Start a new trail" moves the start.
+const FREE_KEY = 'mapper-free-start';
+const freeStart = () => +localStorage.getItem(FREE_KEY) || 0;
+function trailOf(fixes) {   // -> line pieces (break at gaps > 60 s or jumps > 300 m), pseudo-route for the mini map, distance driven
+  const lines = [], route = []; let cur = null, prev = null, dist = 0;
+  const KY = 110540, kx = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
+  for (const f of fixes) {
+    const gap = prev ? (f.t - prev.t) / 1000 : 1e9, d = prev ? Math.hypot((f.lon - prev.lon) * kx(f.lat), (f.lat - prev.lat) * KY) : 0;
+    if (!prev || gap > 60 || d > 300) { cur = []; lines.push(cur); } else if (d < 1) continue; else dist += d;
+    cur.push([f.lon, f.lat]); route.push([f.lat, f.lon, dist]); prev = f;
+  }
+  return { lines: lines.filter((l) => l.length > 1), route, dist };
+}
+async function openFree() {
+  if (!freeStart()) localStorage.setItem(FREE_KEY, String(Date.now()));
+  const fx = await fixesSince(freeStart()), tr = trailOf(fx), last = fx.at(-1);
+  S = { free: true, start: freeStart(), lines: tr.lines, dist: tr.dist, last: last || null, pos: last ? [last.lat, last.lon] : null, heading: last?.hdg || 0,
+        following: true, view: null, fixT: 0, spd: 0, startT: Date.now(), entry: { name: 'Free mapping' } };
+  $('home').hidden = true; $('mapscr').hidden = false; $('demobar').hidden = true; document.body.classList.add('onmap', 'free');
+  ['skip', 'back', 'resume'].forEach((id) => $(id).classList.add('hid'));
+  await setupMap();
+  window.addEventListener('gpsfix', onGpsFix);
+  if (S.pos) { S.view = { lng: S.pos[1], lat: S.pos[0], brg: S.heading }; if (mapReady) map.jumpTo({ center: [S.pos[1], S.pos[0]], bearing: S.heading }); }
+  freeRedraw();
+}
+function freeStep(f) {
+  if (f.lat == null) return; const p = S.last, KY = 110540, kx = 111320 * Math.cos(f.lat * Math.PI / 180);
+  const d = p ? Math.hypot((f.lon - p.lon) * kx, (f.lat - p.lat) * KY) : 0, gap = p ? ((f.t || Date.now()) - (p.t || 0)) / 1000 : 1e9;
+  if (!p || gap > 60 || d > 300) S.lines.push([[f.lon, f.lat]]); else if (d >= 1) { S.lines.at(-1).push([f.lon, f.lat]); S.dist += d; } else return freeRedraw(true);
+  if (d > 3 && (f.spd || 0) > 1) S.heading = p ? (Math.atan2((f.lon - p.lon) * kx, (f.lat - p.lat) * KY) * 180 / Math.PI + 360) % 360 : (f.hdg || S.heading);
+  S.last = { lat: f.lat, lon: f.lon, t: f.t || Date.now() }; S.pos = [f.lat, f.lon]; S.fixT = f.t || Date.now(); S.spd = f.spd || 0;
+  if (!S.view) S.view = { lng: f.lon, lat: f.lat, brg: S.heading };
+  freeRedraw();
+}
+function freeRedraw(statsOnly) {
+  if (!S?.free) return;
+  if (mapReady && !statsOnly) {
+    map.getSource('done').setData({ type: 'FeatureCollection', features: S.lines.filter((l) => l.length > 1).map((c) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: c } })) });
+    for (const id of ['skipped', 'todo', 'amber', 'marks']) map.getSource(id).setData({ type: 'FeatureCollection', features: [] });
+  }
+  if (mapReady && S.pos) { car.setLngLat([S.pos[1], S.pos[0]]); car.setRotation(S.heading); }
+  const T = $('turn'); T.className = 'free'; setArrow('eye'); $('b-gmaps').hidden = true;
+  $('dist').textContent = 'Free mapping'; $('txt').textContent = 'No navigation. Green = where you’ve driven.';
+  $('then').textContent = S.pos ? (Date.now() - S.fixT < 10000 || !S.fixT ? 'Camera controls: 📷' : 'Waiting for GPS…') : 'Waiting for GPS…';
+  $('pct').textContent = (S.dist / MILE).toFixed(1); $('pctsub').textContent = 'miles driven';
+  const mins = Math.round((Date.now() - S.start) / 60000); $('houses').textContent = mins < 120 ? `${mins}` : `${(mins / 60).toFixed(1)}`; $('housesub').textContent = mins < 120 ? 'min since trail start' : 'h since trail start';
+  $('left').textContent = S.spd ? Math.round(S.spd * 2.237) : '–'; $('leftsub').textContent = 'mph';
+  $('mode').textContent = 'free'; $('modesub').textContent = 'no route';
+}
+async function freeMenu() {
+  const c = await modal('Free mapping', `Trail since ${new Date(S.start).toLocaleString()}. It comes from the GPS log, so nothing is lost if the app reloads.`,
+    [['Export GPS data', 'sec', 'export'], ['Start a new trail', 'warn', 'new'], ['Close', '', null]]);
+  if (c === 'export') window.app?.exportData?.();
+  if (c === 'new') { localStorage.setItem(FREE_KEY, String(Date.now())); closeRoute(); await openFree(); }
+}
+setInterval(() => { if (S?.free) freeRedraw(true); }, 5000);
 
 // ---------- start ----------
 $('version').textContent = `Light Mapper ${VERSION}. Camera controls are in the 📷 drawer. Don’t run the old /recorder/ app at the same time.`;
