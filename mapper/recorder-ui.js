@@ -7,7 +7,7 @@ import { renderCharts } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'theta-settings';
-const APP_VERSION = 'mapper-2026-11-30.1';
+const APP_VERSION = 'mapper-2026-11-30.3';
 const qsTelemetry = new URLSearchParams(location.search).get('telemetry');
 if (qsTelemetry !== null) localStorage.setItem('theta-telemetry', qsTelemetry); // ?telemetry= (empty) turns it off
 const TELEMETRY = location.hostname === 'localhost' ? '/api/log' : (localStorage.getItem('theta-telemetry') || null);
@@ -260,6 +260,7 @@ function alarmSound(level) {
   if (level === 'err') { tone(1000, 0.2); setTimeout(() => tone(700, 0.2), 250); navigator.vibrate?.([300, 100, 300]); }
   else { tone(600, 0.15); }
 }
+let startTappedAt = 0;   // set by the Start button (alarm grace)
 // Returns { level: 'err' | 'warn', msg } or null when all is well.
 function alarmState() {
   const s = lastStatus;
@@ -269,8 +270,11 @@ function alarmState() {
     if (s.ok === false) return { level: 'err', msg: 'CAMERA NOT RESPONDING' };
     if (!s.at || Date.now() - s.at > 10000) return { level: 'err', msg: 'NO STATUS FROM CAMERA' };
     if (s.stalled) return { level: 'err', msg: 'CLIP TIMER STUCK' };
-    if (s.captureStatus !== 1 && (!recorder.clipStartedAt || Date.now() - recorder.clipStartedAt > 8000))
+    // grace after tapping Start (F22: one false alarm while the camera was still confirming the first clip)
+    if (s.captureStatus !== 1 && Date.now() - startTappedAt > 10000 && (!recorder.clipStartedAt || Date.now() - recorder.clipStartedAt > 8000))
       return { level: 'err', msg: 'NOT RECORDING' };
+    // F18: while recording, lost GPS is a real alarm (footage can't be placed on the map without it)
+    if (!lastFix || Date.now() - lastFix.t > 30000) return { level: 'err', msg: 'NO GPS FIX' };
   }
   if (!lastFix || Date.now() - lastFix.t > 30000) return { level: 'warn', msg: 'NO GPS FIX' };
   return null;
@@ -392,6 +396,7 @@ setInterval(sendTelemetry, 5000);
 // ---------- wiring ----------
 $('b-connect').onclick = connectClicked;
 $('b-start').onclick = async () => {
+  startTappedAt = Date.now();
   if (!wantRunning) sessionStart = Date.now();
   setWant(true); keepAwake(); render();
   if (recorder.running) return;

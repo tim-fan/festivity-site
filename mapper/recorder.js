@@ -199,7 +199,15 @@ export class Recorder {
     this.clipStartedAt = null;
   }
 
+  // One start at a time (2026-11-30: a status poll raced Start and sent a second InitiateOpenCapture 1 ms after the
+  // first; the camera answered 0x2019 busy). _poll skips while a start is in flight.
   async _startClip() {
+    if (this.starting) { this.log('start already in progress; not sending another'); return; }
+    this.starting = true;
+    try { await this._startClipOnce(); } finally { this.starting = false; }
+  }
+
+  async _startClipOnce() {
     if (!this.camera) return;
     // Never send a start while the camera is already recording (that wedged the camera once).
     try {
@@ -255,7 +263,7 @@ export class Recorder {
   }
 
   async _poll() {
-    if (!this.camera || this.busy) return;
+    if (!this.camera || this.busy || this.starting) return;
     this.busy = true;
     try {
       const st = await this.camera.getProp(PROP.CaptureStatus);

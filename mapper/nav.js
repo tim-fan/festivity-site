@@ -4,7 +4,7 @@
 // time and the resume pointer are saved (IndexedDB 'light-mapper').
 const $ = (id) => document.getElementById(id);
 const MILE = 1609.34, BIN = 20, COVER_M = 20, RON = 25, ROFF = 35;
-const VERSION = 'mapper-2026-11-30.1';
+const VERSION = 'mapper-2026-11-30.3';
 const Q = new URLSearchParams(location.search);
 
 // ---------- storage ----------
@@ -114,13 +114,18 @@ class Snapper {
 let catalogue = [];
 async function loadCatalogue() {
   let hosted = [];
-  try { hosted = await (await fetch('routes/index.json', { cache: 'no-cache' })).json(); } catch (e) { console.warn('route list', e); }
+  // offline-first: never let a weak signal block the home page (F17). 4 s timeout, then the last list we saw.
+  try { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+    hosted = await (await fetch('routes/index.json', { cache: 'no-cache', signal: ctl.signal })).json(); clearTimeout(t);
+    try { localStorage.setItem('mapper-route-list', JSON.stringify(hosted)); } catch {} }
+  catch (e) { console.warn('route list (using saved copy)', e); try { hosted = JSON.parse(localStorage.getItem('mapper-route-list') || '[]'); } catch { hosted = []; } }
   const imported = (await dbAll(mdb, 'imported')).map((r) => ({ id: r.id, name: r.name, desc: r.desc || 'added from file', version: r.version, local: true }));
   catalogue = [...hosted, ...imported];
 }
 async function fetchBundle(entry) {
   if (entry.local) return (await dbGet(mdb, 'imported', entry.id)).bundle;
-  return await (await fetch('routes/' + entry.bundle)).json();
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);   // cached bundles answer instantly; don't hang on lie-fi
+  try { return await (await fetch('routes/' + entry.bundle, { signal: ctl.signal })).json(); } finally { clearTimeout(t); }
 }
 async function routeCoverage(pin) {
   const model = new RouteModel(pin.bundle), bins = new Uint8Array(model.nBins);
@@ -137,7 +142,6 @@ function miniMap(bundle, bins) {
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"><path d="${grey}" stroke="#8a8f98" stroke-width="1.6" fill="none"/><path d="${green}" stroke="#2f9e44" stroke-width="2" fill="none"/></svg>`;
 }
 async function renderHome() {
-  await loadCatalogue();
   const el = $('cards'); el.innerHTML = '';
   { // free mapping: no route, no navigation, just record and show the trail
     const fs = freeStart(), fx = fs ? await fixesSince(fs) : [], tr = trailOf(fx), card = document.createElement('div'); card.className = 'rcard';
@@ -146,6 +150,7 @@ async function renderHome() {
       <div class="pct">${fs && tr.dist > 30 ? `${(tr.dist / MILE).toFixed(1)} mi driven since ${new Date(fs).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'No trail yet'}</div></div>`;
     card.onclick = () => openFree(); el.appendChild(card);
   }
+  await loadCatalogue();   // after the Free mapping card, so it shows even when the route list is slow (F17)
   for (const entry of catalogue) {
     const pin = await dbGet(mdb, 'pins', entry.id);
     const card = document.createElement('div'); card.className = 'rcard';
