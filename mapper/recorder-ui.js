@@ -7,7 +7,7 @@ import { renderCharts } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'theta-settings';
-const APP_VERSION = 'mapper-2026-11-30.4';
+const APP_VERSION = 'mapper-2026-12-01.1';
 const qsTelemetry = new URLSearchParams(location.search).get('telemetry');
 if (qsTelemetry !== null) localStorage.setItem('theta-telemetry', qsTelemetry); // ?telemetry= (empty) turns it off
 const TELEMETRY = location.hostname === 'localhost' ? '/api/log' : (localStorage.getItem('theta-telemetry') || null);
@@ -71,7 +71,26 @@ function initSettingsUI() {
   $('s-iso').innerHTML = isos.map((v) => `<option>${v}</option>`).join('');
   $('s-shutter').innerHTML = shutters.map((v) => `<option>${v}</option>`).join('');
   const s = loadSettings();
+  fillSettingsUI(s);
+  for (const id of ['s-exposure', 's-iso', 's-shutter', 's-clip', 's-size']) $(id).addEventListener('change', () => { readSettingsUI(); showNonDefault(); });
+  showNonDefault();
+}
+function fillSettingsUI(s) {
   $('s-exposure').value = s.exposure; $('s-iso').value = s.iso; $('s-shutter').value = s.shutterDen; $('s-clip').value = s.maxClipSeconds; $('s-size').value = s.imageSize;
+}
+// Settings that differ from the mapping defaults (e.g. left on Auto / 4K after a showcase clip) get a banner on the main screen.
+function nonDefaults(s) {
+  const d = DEFAULT_SETTINGS, out = [];
+  if (s.exposure !== d.exposure) out.push(s.exposure === 'auto' ? 'Auto exposure' : 'Manual exposure');
+  else if (s.exposure === 'manual' && (s.iso !== d.iso || s.shutterDen !== d.shutterDen)) out.push(`ISO ${s.iso} · 1/${s.shutterDen}`);
+  if (s.imageSize !== d.imageSize) out.push(($('s-size').selectedOptions[0]?.textContent || s.imageSize).split(' (')[0]);
+  if (s.maxClipSeconds !== d.maxClipSeconds) out.push('clip length');
+  return out;
+}
+function showNonDefault() {
+  const n = nonDefaults(loadSettings()), el = $('s-nondefault');
+  el.hidden = !n.length;
+  el.textContent = n.length ? `⚠ Not the mapping settings: ${n.join(', ')}. Tap “Reset to defaults” (camera settings) before a mapping drive.` : '';
 }
 function readSettingsUI() {
   const s = {
@@ -404,6 +423,10 @@ $('b-start').onclick = async () => {
 };
 $('b-stop').onclick = async () => { setWant(false); sessionStart = null; await recorder.stop(); render(); log('stopped — GPS and events stay saved on the tablet; use Export only if you want a copy'); };
 $('b-apply').onclick = async () => { if (camera) await recorder.configure(readSettingsUI()); };
+$('b-reset').onclick = async () => {
+  localStorage.removeItem(SETTINGS_KEY); fillSettingsUI({ ...DEFAULT_SETTINGS }); showNonDefault(); log('camera settings reset to mapping defaults');
+  if (camera && !wantRunning) await recorder.configure(readSettingsUI());   // apply now when connected and not recording
+};
 $('b-export').onclick = exportData;
 $('b-clear').onclick = async () => {
   if (!confirm('Delete all stored GPS fixes and events from this device?')) return;
