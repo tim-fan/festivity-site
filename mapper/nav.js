@@ -4,7 +4,7 @@
 // time and the resume pointer are saved (IndexedDB 'light-mapper').
 const $ = (id) => document.getElementById(id);
 const MILE = 1609.34, BIN = 20, COVER_M = 20, RON = 25, ROFF = 35;
-const VERSION = 'mapper-2026-12-07.1';
+const VERSION = 'mapper-2026-12-07.2';
 const Q = new URLSearchParams(location.search);
 
 // ---------- storage ----------
@@ -330,18 +330,23 @@ async function setupMap() {
 function setFollow(on) { if (!S) return; S.following = on; $('recenter').hidden = on;
   if (on && S.free) { if (S.pos) S.view = { lng: S.pos[1], lat: S.pos[0], brg: S.heading }; return; }
   if (on) { const q = S.scrubT != null ? S.model.ll(...S.model.pt(S.scrubT)) : S.model.ll(...S.snap.snapped); S.view = { lng: q[1], lat: q[0], brg: S.scrubT != null ? S.model.brg(S.scrubT) : S.snap.heading }; } }
+const PHONE_LAND = matchMedia('(max-height: 600px), (min-aspect-ratio: 19/10)');
+function pad(H, top, bottom) {                  // keep the focus point on the map even if overlays leave no room
+  top = Math.max(0, top); bottom = Math.max(0, bottom); const k = top + bottom > H - 40 ? (H - 40) / (top + bottom) : 1;
+  return { top: top * k, bottom: bottom * k, left: 0, right: 0 };
+}
 function camera() {
   if (S && S.free && S.following && S.pos && mapReady && S.view) {
     const a = .15, v = S.view; v.lng += (S.pos[1] - v.lng) * a; v.lat += (S.pos[0] - v.lat) * a; const db = ((S.heading - v.brg + 540) % 360) - 180; v.brg = (v.brg + db * .08 + 360) % 360;
     const H = $('map').clientHeight, topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
-    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: H < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: H - botY, left: 0, right: 0 } });
+    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: PHONE_LAND.matches ? 17.6 : 18.3, padding: pad(H, topY + avail * .45, H - botY) });
   } else if (S && !S.free && S.following && S.snap.snapped && mapReady) {
     const m = S.model, ps = predS(), live = S.scrubT == null && S.snap.mode === 'on' && ps > S.snap.s;
     if (live) { const c = m.ll(...m.pt(ps)); car.setLngLat([c[1], c[0]]); car.setRotation(m.brg(ps)); if (++S.tick % 15 === 0) banner(); }
     const q = S.scrubT != null ? m.ll(...m.pt(S.scrubT)) : (live ? m.ll(...m.pt(ps)) : m.ll(...S.snap.snapped)), hd = S.scrubT != null ? m.brg(S.scrubT) : (live ? m.brg(ps) : S.snap.heading), a = .15, v = S.view;
     v.lng += (q[1] - v.lng) * a; v.lat += (q[0] - v.lat) * a; const db = ((hd - v.brg + 540) % 360) - 180; v.brg = (v.brg + db * .08 + 360) % 360;
     const H = $('map').clientHeight, topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
-    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: H < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: H - botY, left: 0, right: 0 } });
+    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: PHONE_LAND.matches ? 17.6 : 18.3, padding: pad(H, topY + avail * .45, H - botY) });
   }
   requestAnimationFrame(camera);
 }
@@ -557,7 +562,7 @@ async function freeMenu() {
 setInterval(() => { if (S?.free) freeRedraw(true); }, 5000);
 
 // ---------- start ----------
-$('version').textContent = `Light Mapper ${VERSION}. Camera controls are in the 📷 drawer. Don’t run the old /recorder/ app at the same time.`;
+$('version').textContent = `Light Mapper ${VERSION} · screen ${innerWidth}×${innerHeight} @${devicePixelRatio.toFixed(2)}${matchMedia('(display-mode: standalone)').matches ? ' app' : ''}. Camera controls are in the 📷 drawer. Don’t run the old /recorder/ app at the same time.`;
 if (Q.has('demo')) $('demo-toggle').checked = true;
 renderHome().then(() => { const id = Q.get('route'); const e = catalogue.find((c) => c.id === id); if (e) openRoute(e); });
 window.nav = { get S() { return S; }, scrubTo: (t) => scrubTo(t), jumpTo: (t) => jumpTo(t), setFollow, get map() { return map; }, openRoute, closeRoute, renderHome };
