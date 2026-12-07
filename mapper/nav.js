@@ -4,7 +4,7 @@
 // time and the resume pointer are saved (IndexedDB 'light-mapper').
 const $ = (id) => document.getElementById(id);
 const MILE = 1609.34, BIN = 20, COVER_M = 20, RON = 25, ROFF = 35;
-const VERSION = 'mapper-2026-12-01.1';
+const VERSION = 'mapper-2026-12-07.1';
 const Q = new URLSearchParams(location.search);
 
 // ---------- storage ----------
@@ -333,15 +333,15 @@ function setFollow(on) { if (!S) return; S.following = on; $('recenter').hidden 
 function camera() {
   if (S && S.free && S.following && S.pos && mapReady && S.view) {
     const a = .15, v = S.view; v.lng += (S.pos[1] - v.lng) * a; v.lat += (S.pos[0] - v.lat) * a; const db = ((S.heading - v.brg + 540) % 360) - 180; v.brg = (v.brg + db * .08 + 360) % 360;
-    const topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
-    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: innerHeight < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: innerHeight - botY, left: 0, right: 0 } });
+    const H = $('map').clientHeight, topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
+    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: H < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: H - botY, left: 0, right: 0 } });
   } else if (S && !S.free && S.following && S.snap.snapped && mapReady) {
     const m = S.model, ps = predS(), live = S.scrubT == null && S.snap.mode === 'on' && ps > S.snap.s;
     if (live) { const c = m.ll(...m.pt(ps)); car.setLngLat([c[1], c[0]]); car.setRotation(m.brg(ps)); if (++S.tick % 15 === 0) banner(); }
     const q = S.scrubT != null ? m.ll(...m.pt(S.scrubT)) : (live ? m.ll(...m.pt(ps)) : m.ll(...S.snap.snapped)), hd = S.scrubT != null ? m.brg(S.scrubT) : (live ? m.brg(ps) : S.snap.heading), a = .15, v = S.view;
     v.lng += (q[1] - v.lng) * a; v.lat += (q[0] - v.lat) * a; const db = ((hd - v.brg + 540) % 360) - 180; v.brg = (v.brg + db * .08 + 360) % 360;
-    const topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
-    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: innerHeight < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: innerHeight - botY, left: 0, right: 0 } });
+    const H = $('map').clientHeight, topY = $('turn').getBoundingClientRect().bottom + 8, botY = $('bottom').getBoundingClientRect().top - 8, avail = Math.max(60, botY - topY);
+    map.jumpTo({ center: [v.lng, v.lat], bearing: v.brg, pitch: 58, zoom: H < 520 ? 17.6 : 18.3, padding: { top: topY + avail * .45, bottom: H - botY, left: 0, right: 0 } });
   }
   requestAnimationFrame(camera);
 }

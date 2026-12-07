@@ -1,5 +1,12 @@
 [
  {
+  "id": "zone7",
+  "name": "Zone 7: Rancho Pe\u00f1asquitos (Christmas Card Lane)",
+  "version": "zone7-v1-2026-12-07",
+  "desc": "60.7 mi drive \u00b7 99% of 5,783 houses",
+  "bundle": "zone7.json"
+ },
+ {
   "id": "zone55",
   "name": "Zone 55: Hillcrest / Mission Hills",
   "version": "zone55-v2-2026-11-27",

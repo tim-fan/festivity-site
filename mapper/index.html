@@ -78,6 +78,7 @@
   /* ---------- drawer (recorder) ---------- */
   #drawer { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: 430px; max-width: 100%; background: #111; box-shadow: -6px 0 24px #000a; transform: translateX(105%); transition: transform .2s; overflow-y: auto; }
   #drawer.open { transform: none; }
+  #drawer:not(.open) { display: none; }   /* off-screen but laid out = page wider than the screen; mobile Chrome then zooms the layout out (wrong innerHeight, sideways panning) */
   @media (min-width: 1000px) { body.camopen #mapscr { right: 430px; } body.camopen #drawer { box-shadow: none; border-left: 1px solid #333; } }
   #drawer .dhead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px; background: #111; border-bottom: 1px solid #2a2a2a; }
   #drawer .dhead b { flex: 1; font-size: 16px; }
@@ -120,7 +121,14 @@
   @media (max-height: 520px) {
     #cardsrow { display: none; } #tl { padding: 5px 8px; } canvas#bar { height: 36px; } #tlinfo { display: none; }
     #turn { width: 46%; } #turn .main { padding: 6px 10px; gap: 10px; } #turn .dist { font-size: 20px; } #turn .txt { font-size: 14px; } #turn svg { width: 36px; height: 36px; } #turn .then { display: none; }
-    #recenter { bottom: 96px; } #demobar { top: auto; bottom: 96px; left: 8px; }
+    #recenter { bottom: 64px; } #demobar { top: auto; bottom: 64px; left: 8px; }
+    /* phone landscape: turn card sits beside the Map/Camera tabs (uses the spare width, frees ~60 px of height);
+       timeline buttons and bar share one row; map credit above the timeline */
+    #turn { top: 8px; left: 200px; width: min(440px, calc(100% - 380px)); }
+    #tl { display: flex; align-items: center; gap: 8px; padding: 4px 8px; } #tlrow { margin: 0; flex: none; } #tlrow .lbl { display: none; }
+    #tlrow button { padding: 5px 8px; font-size: 12px; } #tlrow .hid, #tlrow .sp { display: none; } canvas#bar { flex: 1; min-width: 0; height: 32px; }
+    #bottom { left: 8px; right: 8px; bottom: 8px; }
+    .maplibregl-ctrl-bottom-right { bottom: 52px; }
   }
   @media (max-width: 760px) {
     #turn .dist { font-size: 24px; } #turn .txt { font-size: 15px; } #turn svg { width: 44px; height: 44px; }
