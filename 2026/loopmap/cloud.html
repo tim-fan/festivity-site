@@ -3,7 +3,7 @@
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#0b0d10;color:#d9dde2;font:13px system-ui,sans-serif}
 a{color:#6ea7e3}#info{position:absolute;left:12px;top:10px;pointer-events:none}#ui{position:absolute;right:12px;top:10px;display:flex;gap:14px}</style>
 </head><body><div id="info"></div>
-<div id="ui"><label>point size <input id="size" type="range" min="1" max="40" value="8"></label>
+<div id="ui"><label>point size <input id="size" type="range" min="1" max="40" value="3"> <span id="sizev">3</span></label>
 <label><input id="cams" type="checkbox" checked> cameras</label></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -16,7 +16,7 @@ for (let i = 0; i < D.n * 3; i++) { const k = i % 3; pos[i] = D.lo[k] + (q[i] / 
 const geo = new THREE.BufferGeometry();
 geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 geo.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(bytes.buffer, D.n * 6, D.n * 3), 3, true));
-const mat = new THREE.PointsMaterial({ size: 0.008, vertexColors: true, sizeAttenuation: true });
+const mat = new THREE.PointsMaterial({ size: 0.003, vertexColors: true, sizeAttenuation: true });
 const scene = new THREE.Scene(), renderer = new THREE.WebGLRenderer();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); document.body.appendChild(renderer.domElement);
 scene.add(new THREE.Points(geo, mat));
@@ -28,7 +28,7 @@ camera.position.set(0, 0.9, 2.4); controls.update();
 const render = () => renderer.render(scene, camera);
 const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); render(); };
 controls.addEventListener("change", render); addEventListener("resize", resize);
-document.getElementById("size").oninput = (e) => { mat.size = e.target.value / 1000; render(); };
+document.getElementById("size").oninput = (e) => { mat.size = e.target.value / 1000; document.getElementById("sizev").textContent = e.target.value; render(); };
 document.getElementById("cams").onchange = (e) => { path.visible = e.target.checked; render(); };
 document.getElementById("info").textContent = `${D.title}: ${D.n.toLocaleString()} of ${D.total.toLocaleString()} points. Drag to rotate, scroll to zoom, right-drag to pan.`;
 resize();
