@@ -85,6 +85,14 @@
   #banner { padding: 12px; font-size: 22px; font-weight: 700; text-align: center; background: #444; }
   #banner.rec { background: #0a6b2a; } #banner.err { background: #b00020; animation: blink 1s infinite; } #banner.warn { background: #8a5a00; }
   @keyframes blink { 50% { opacity: .55; } }
+  /* full-screen alarm flash while recording (camera disconnected, not recording, no GPS...): taps go through to the map */
+  #alarmflash { position: fixed; inset: 0; z-index: 35; pointer-events: none; display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 0 0 14px #ff1f3d; animation: aflash 1s steps(1) infinite; }
+  #alarmflash[hidden] { display: none; }
+  #alarmflash div { background: #b00020; color: #fff; font: 800 30px system-ui; padding: 16px 26px; border-radius: 14px; box-shadow: 0 6px 30px #000c; text-align: center; max-width: 90%; }
+  @keyframes aflash { 0% { background: rgba(255, 20, 50, .55); } 50% { background: rgba(255, 20, 50, 0); } }
+  #bottom #camstats, #bottom #offline { margin-bottom: 8px; }
+  #bottom #camstats { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; padding: 4px 8px; width: fit-content; }
   #drawer .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 8px; }
   .tile { background: #222; border-radius: 8px; padding: 8px; } .tile .k { font-size: 12px; color: #aaa; } .tile .v { font-size: 20px; font-weight: 600; }
   #drawer .row { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
@@ -120,7 +128,7 @@
   /* short screens (phone landscape): drop the stat cards, compact banner + timeline */
   @media (max-height: 600px), (min-aspect-ratio: 19/10) {   /* aspect test: phones with small display zoom report >520 px tall in landscape */
     #cardsrow { display: none; } #tl { padding: 5px 8px; } canvas#bar { height: 36px; } #tlinfo { display: none; }
-    #turn { width: 46%; } #turn .main { padding: 6px 10px; gap: 10px; } #turn .dist { font-size: 20px; } #turn .txt { font-size: 14px; } #turn svg { width: 36px; height: 36px; } #turn .then { display: none; }
+    #turn { width: 46%; } #turn .main { padding: 6px 10px; gap: 10px; } #turn .dist { font-size: 20px; } #turn .txt { font-size: 14px; } #turn svg { width: 36px; height: 36px; } #turn .then { padding: 3px 10px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #turn .then:empty { display: none; }
     #recenter { bottom: 64px; } #demobar { top: auto; bottom: 64px; left: 8px; }
     /* phone landscape: turn card sits beside the Map/Camera tabs (uses the spare width, frees ~60 px of height);
        timeline buttons and bar share one row; map credit above the timeline */
@@ -231,6 +239,7 @@
     <button id="b-mount-ok">✓ OK</button>
   </div>
 </div>
+<div id="alarmflash" hidden><div id="alarmflash-msg"></div></div>
 <div id="modal" hidden><div class="box"><h3 id="m-title"></h3><p id="m-body"></p><div class="btns" id="m-btns"></div></div></div>
 
 <script type="module" src="recorder-ui.js"></script>

@@ -130,8 +130,17 @@ export class Recorder {
     if (this.clipStartedAt != null) this.onEvent({ type: 'link_lost', clip: this.clip });
   }
 
-  // Planned rollover: stop and immediately restart (used when the car is stationary so the
-  // ~1.7 s camera restart gap costs no road coverage).
+  // Stationary (planned) rollovers are off in the 2 fps modes: every quick restart after a 30+ min 2688x2688 clip
+  // crashed the camera (0x2002, then off USB), even after waiting for idle + both files (F28, 2026-12-08).
+  // Clips there run to the camera's max length instead.
+  get stationaryRolloverOk() { return this.filesPerClip !== 2; }
+
+  // Planned rollover: stop, wait until the camera has really finished writing, then restart (used when the car is
+  // stationary so the restart gap costs little road coverage).
+  // 2026-12-07: after 30+ min clips in the 2 fps two-file mode, CaptureStatus took >2 s to return to idle. The old code
+  // gave up waiting after ~2 s and sent the start anyway; the camera answered 0x2002, dropped off USB and wrote an empty
+  // clip every time (1-2 min lost per rollover). Now: wait up to 30 s for idle AND for the finished clip's files to be
+  // listed, then a short settle, and never send the start unless the camera reports idle (0).
   async rollover(reason = 'planned_rollover') {
     if (!this.running || !this.camera || this.busy || this.clipStartedAt == null) return false;
     this.busy = true;
@@ -139,16 +148,32 @@ export class Recorder {
       if ((await this.camera.getProp(PROP.CaptureStatus)) !== 1) return false;
       const t0 = Date.now();
       await this.camera.stopRecording();
-      for (let i = 0; i < 40; i++) {
-        if ((await this.camera.getProp(PROP.CaptureStatus)) === 0) break;
-        await new Promise(r => setTimeout(r, 50));
+      const seen = [];
+      let st = null;
+      while (Date.now() - t0 < 30000) {
+        try { st = await this.camera.getProp(PROP.CaptureStatus); } catch (e) { st = 'busy'; }
+        if (seen[seen.length - 1] !== st) seen.push(st);
+        if (st === 0) break;
+        await new Promise(r => setTimeout(r, 200));
       }
+      const idleMs = Date.now() - t0;
       this._endClip(reason);
-      this.onEvent({ type: 'rollover', reason, stopMs: Date.now() - t0 });
+      // Files written: both lens files of the finished clip are listed and the list has stopped changing.
+      let hs = [];
+      if (st === 0 && this.handlesBeforeClip) {
+        hs = await this.camera.waitForNewObjects(this.handlesBeforeClip, 30000, 1500, this.filesPerClip || 1);
+      }
+      this.onEvent({ type: 'rollover', reason, stopMs: idleMs, statusSeen: seen, filesListed: hs.length, readyMs: Date.now() - t0 });
+      if (st !== 0) {
+        // Still not idle after 30 s: do NOT send a start. The poll loop restarts the clip once the camera reports idle.
+        this.log(`rollover: camera not idle 30 s after stop (status ${JSON.stringify(seen)}); waiting for it before restarting`);
+        this.onEvent({ type: 'error', where: 'rollover', message: 'camera not idle 30 s after stop', statusSeen: seen });
+        return false;
+      }
+      await new Promise(r => setTimeout(r, 1000));
       // While stopped (car stationary), grab the finished clip's thumbnail for the "camera view" panel.
       if (this.onThumbnail) {
         try {
-          const hs = this.handlesBeforeClip ? await this.camera.waitForNewObjects(this.handlesBeforeClip, 6000, 300, this.filesPerClip || 1) : [];
           if (hs.length) this.onThumbnail(await Promise.all(hs.map((h) => this.camera.thumbnail(h))), 'end of clip ' + this.clip);
           else this.log('thumbnail skipped: finished clip not listed yet');
         } catch (e) { this.log('thumbnail skipped: ' + e.message); }
@@ -211,7 +236,13 @@ export class Recorder {
     if (!this.camera) return;
     // Never send a start while the camera is already recording (that wedged the camera once).
     try {
-      if ((await this.camera.getProp(PROP.CaptureStatus)) === 1) {
+      const st0 = await this.camera.getProp(PROP.CaptureStatus);
+      if (st0 !== 0 && st0 !== 1) {
+        // Neither idle nor recording (still finishing the last clip): a start now is what crashed the camera on 2026-12-07.
+        this.log(`camera status ${st0} (not idle); not sending start yet`);
+        return;
+      }
+      if (st0 === 1) {
         // Picking up a clip this page didn't start (reconnect / reload mid-clip): log its true start time,
         // from the camera's own "seconds recorded so far", so the clip can still be synced to GPS precisely.
         let recSec = null;

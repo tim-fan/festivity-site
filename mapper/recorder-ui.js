@@ -7,7 +7,7 @@ import { renderCharts } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = 'theta-settings';
-const APP_VERSION = 'mapper-2026-12-07.2';
+const APP_VERSION = 'mapper-2026-12-08.1';
 const qsTelemetry = new URLSearchParams(location.search).get('telemetry');
 if (qsTelemetry !== null) localStorage.setItem('theta-telemetry', qsTelemetry); // ?telemetry= (empty) turns it off
 const TELEMETRY = location.hostname === 'localhost' ? '/api/log' : (localStorage.getItem('theta-telemetry') || null);
@@ -193,7 +193,7 @@ setInterval(async () => {
   const slow = fresh && lastFix.spd != null && lastFix.spd < 0.5 && lastFix.acc != null && lastFix.acc < 30;
   stoppedSince = slow ? (stoppedSince ?? Date.now()) : null;
   // ...roll over at the first moment the car has been stopped for 3 s.
-  if (wantRunning && recorder.running && lastStatus.captureStatus === 1 && lastStatus.recSec >= rolloverAfterSec() &&
+  if (wantRunning && recorder.running && recorder.stationaryRolloverOk && lastStatus.captureStatus === 1 && lastStatus.recSec >= rolloverAfterSec() &&
       stoppedSince && Date.now() - stoppedSince > 3000) {
     log(`car stopped at clip time ${lastStatus.recSec} s — rolling over to a new clip now`);
     stoppedSince = null;
@@ -264,7 +264,7 @@ document.addEventListener('pointerdown', () => { audio ??= new AudioContext(); a
 function tone(freq, dur) {
   if (!audio) return;
   const o = audio.createOscillator(), g = audio.createGain();
-  o.type = 'square'; o.frequency.value = freq; g.gain.value = 0.35;
+  o.type = 'square'; o.frequency.value = freq; g.gain.value = 0.8;   // loud: has to compete with a voice call
   o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + dur);
 }
 // Alarm mute (mapper): silences beeps + vibration only. Not persisted: every app launch starts with alarms ON.
@@ -312,6 +312,8 @@ function render() {
   else if (wantRunning) { b.className = 'warn'; b.textContent = 'STARTING…'; }
   else if (camera) { b.className = 'warn'; b.textContent = 'CONNECTED – NOT RECORDING'; }
   else { b.className = 'warn'; b.textContent = 'CAMERA NOT CONNECTED'; }
+  // full-screen flash for real problems while recording (Tim, 2026-12-07: a small blinking icon was easy to miss)
+  const fl = $('alarmflash'); if (fl) { const on = wantRunning && a?.level === 'err'; fl.hidden = !on; if (on) $('alarmflash-msg').textContent = '⚠ ' + a.msg; }
   const pill = $('recpill'); if (pill) { pill.className = b.className; pill.textContent = b.textContent; }
   const tc = $('tab-cam'); if (tc) { tc.dataset.st = b.className; tc.title = b.textContent; }
   const cs = $('camstats');

@@ -4,7 +4,7 @@
 // time and the resume pointer are saved (IndexedDB 'light-mapper').
 const $ = (id) => document.getElementById(id);
 const MILE = 1609.34, BIN = 20, COVER_M = 20, RON = 25, ROFF = 35;
-const VERSION = 'mapper-2026-12-07.2';
+const VERSION = 'mapper-2026-12-08.1';
 const Q = new URLSearchParams(location.search);
 
 // ---------- storage ----------
@@ -71,14 +71,17 @@ class RouteModel {
   sliceLL(a, b) { if (b <= a) return []; const R = this.R, i = this.idxAt(a), j = this.idxAt(b), out = [];
     const pa = this.ll(...this.pt(a)); out.push([pa[1], pa[0]]); for (let k = i; k < j; k++) out.push([R[k][1], R[k][0]]); const pb = this.ll(...this.pt(b)); out.push([pb[1], pb[0]]); return out; }
   streetAt(d) { for (let i = this.M.length - 1; i >= 0; i--) if (this.M[i].d <= d) return this.M[i].street; return ''; }
-  amberEnd(here) { const M = this.M; let end = Math.min(this.total, here + MILE), turns = 0;
+  amberEnd(here) { const M = this.M; let end = Math.min(this.total, here + MILE), turns = 0, from = here;
     for (const m of M) { if (m.d <= here + 3) continue; if (m.d >= end) break;
-      if (m.type === 'uturn') { end = m.d; break; }
+      // U-turns stop the line (F12: makes them obvious) - except when the U-turn is close: then show what comes after it.
+      // 2026-12-07 drive: the pointer lags 10-125 m behind the car after a U-turn (needs a few fixes to see the new
+      // direction), so a line ending at the tip left short courts with no direction until the next junction.
+      if (m.type === 'uturn') { if (m.d - here < 45 && !turns) { from = m.d; end = Math.min(this.total, m.d + MILE); continue; } end = m.d; break; }
       if (m.type === 'left' || m.type === 'right') { if (++turns >= 2) {
         // quick successive turns: keep going while the next move (turn or U-turn) comes within 150 m, so what follows is visible
         const nx = M[M.indexOf(m) + 1]; if (nx && ['left', 'right', 'uturn'].includes(nx.type) && nx.d - m.d < 150) continue;
         end = m.d; break; } } }
-    const i0 = this.idxAt(here), i1 = this.idxAt(end);
+    const i0 = this.idxAt(from), i1 = this.idxAt(end);   // loop check starts after a shown U-turn (its return leg overlaps the way in)
     for (let j = i0 + 1; j <= i1; j++) for (let i = i0; i < j; i++) { if (this.R[j][2] - this.R[i][2] < 60) break; if (Math.hypot(this.RX[i][0] - this.RX[j][0], this.RX[i][1] - this.RX[j][1]) < 12) return this.R[j - 1][2]; }
     return end; }
 }
@@ -331,6 +334,12 @@ function setFollow(on) { if (!S) return; S.following = on; $('recenter').hidden 
   if (on && S.free) { if (S.pos) S.view = { lng: S.pos[1], lat: S.pos[0], brg: S.heading }; return; }
   if (on) { const q = S.scrubT != null ? S.model.ll(...S.model.pt(S.scrubT)) : S.model.ll(...S.snap.snapped); S.view = { lng: q[1], lat: q[0], brg: S.scrubT != null ? S.model.brg(S.scrubT) : S.snap.heading }; } }
 const PHONE_LAND = matchMedia('(max-height: 600px), (min-aspect-ratio: 19/10)');
+// Phone portrait (2026-12-07 feedback): the camera stats under the top-right buttons covered the turn card.
+// Move them (and the offline note) to the bottom, above the progress cards; the top-right keeps only its button row.
+const PHONE_PORT = matchMedia('(max-width: 760px) and (orientation: portrait)');
+function placeStats() { const host = PHONE_PORT.matches ? $('bottom') : $('topright');
+  for (const id of ['offline', 'camstats']) { const el = $(id); if (el && el.parentNode !== host) PHONE_PORT.matches ? host.prepend(el) : host.append(el); } }
+PHONE_PORT.addEventListener('change', placeStats); placeStats();
 function pad(H, top, bottom) {                  // keep the focus point on the map even if overlays leave no room
   top = Math.max(0, top); bottom = Math.max(0, bottom); const k = top + bottom > H - 40 ? (H - 40) / (top + bottom) : 1;
   return { top: top * k, bottom: bottom * k, left: 0, right: 0 };
