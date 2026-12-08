@@ -3,8 +3,8 @@
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#0b0d10;color:#d9dde2;font:13px system-ui,sans-serif}
 a{color:#6ea7e3}#info{position:absolute;left:12px;top:42px;max-width:calc(100% - 24px);pointer-events:none}#ui{position:absolute;right:12px;top:10px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}</style>
 </head><body><div id="info"></div>
-<div id="ui"><label>point size <input id="size" type="range" min="1" max="40" value="3"> <span id="sizev">3</span></label>
-<label>hide dark below <input id="dark" type="range" min="0" max="80" value="15"> <span id="darkv">15</span></label>
+<div id="ui"><label>point size <input id="size" type="range" min="1" max="40" value="4"> <span id="sizev">4</span></label>
+<label>hide dark below <input id="dark" type="range" min="0" max="80" value="40"> <span id="darkv">40</span></label>
 <label><input id="cams" type="checkbox" checked> cameras</label></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -17,7 +17,7 @@ for (let i = 0; i < D.n * 3; i++) { const k = i % 3; pos[i] = D.lo[k] + (q[i] / 
 const geo = new THREE.BufferGeometry();
 geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 geo.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(bytes.buffer, D.n * 6, D.n * 3), 3, true));
-const mat = new THREE.PointsMaterial({ size: 0.003, vertexColors: true, sizeAttenuation: true });
+const mat = new THREE.PointsMaterial({ size: 0.004, vertexColors: true, sizeAttenuation: true });
 const scene = new THREE.Scene(), renderer = new THREE.WebGLRenderer();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); document.body.appendChild(renderer.domElement);
 scene.add(new THREE.Points(geo, mat));
@@ -36,6 +36,6 @@ controls.addEventListener("change", render); addEventListener("resize", resize);
 document.getElementById("size").oninput = (e) => { mat.size = e.target.value / 1000; document.getElementById("sizev").textContent = e.target.value; render(); };
 document.getElementById("cams").onchange = (e) => { path.visible = e.target.checked; render(); };
 document.getElementById("dark").oninput = (e) => { setDark(+e.target.value); render(); };
-setDark(15);
+setDark(40);
 resize();
 </script><div style="position:absolute;left:12px;bottom:10px;color:#9aa3ad">Reconstruction by <a href="https://facebookresearch.github.io/loopmap/">LoopMap</a> (Meta FAIR, FAIR Noncommercial Research License), a non-commercial research test.</div><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0eac4888b55b47a4aa716977a8186904"}'></script></body></html>
