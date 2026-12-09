@@ -1,0 +1,56 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Christmas Card Lane LoopMap (stitched)</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b0d10;color:#d9dde2;font:13px system-ui,sans-serif}
+#ui{position:absolute;left:10px;top:10px;background:rgba(15,17,20,.88);padding:10px 12px;border-radius:8px;max-width:320px}
+#ui label{display:block;margin:4px 0}.m{color:#9aa;font-size:12px}button{margin:2px 4px 2px 0}</style></head><body>
+<div id="ui"><b>Christmas Card Lane LoopMap (stitched)</b><div class="m" id="st">loading…</div>
+<label>colour <select id="mode"><option value="rgb">true colour</option><option value="bright">lights only</option><option value="h">height above road</option></select></label>
+<label>point size <input id="size" type="range" min="1" max="60" value="12"></label>
+<label>brightness <input id="gain" type="range" min="1" max="4" step="0.25" value="1.75"></label>
+<label><input id="trk" type="checkbox" checked> camera path (colour = segment)</label>
+<button id="top">top view</button><button id="street">street view</button>
+<div class="m">Drag to rotate, scroll to zoom, right-drag to pan.</div><div class="m"><a href="map/" style="color:#8cf">top-down map view</a></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const scene = new THREE.Scene(), renderer = new THREE.WebGLRenderer({antialias: false});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); document.body.appendChild(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 5000), controls = new THREE.OrbitControls(camera, renderer.domElement);
+const render = () => renderer.render(scene, camera);
+const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); render(); };
+controls.addEventListener('change', render); addEventListener('resize', resize);
+let D, base, col, mat, path, ctr;
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function recolour() {
+  const mode = $('mode').value, g = +$('gain').value, n = D.n, c = col.array;
+  for (let i = 0; i < n; i++) {
+    let r = base[4 * i], gg = base[4 * i + 1], b = base[4 * i + 2]; const h = base[4 * i + 3];
+    if (mode === 'h') { const t = Math.min(h / 80, 1); r = 255 * Math.min(1, 2 * t); gg = 255 * (1 - Math.abs(2 * t - 1)); b = 255 * Math.max(0, 1 - 2 * t); }
+    else { const dark = mode === 'bright' && (r * .299 + gg * .587 + b * .114) < 110; r = dark ? 0 : Math.min(255, r * g); gg = dark ? 0 : Math.min(255, gg * g); b = dark ? 0 : Math.min(255, b * g); }
+    c[3 * i] = r / 255; c[3 * i + 1] = gg / 255; c[3 * i + 2] = b / 255;
+  }
+  col.needsUpdate = true; render();
+}
+fetch('cloud3d.json').then(r => r.json()).then(d => {
+  D = d; const n = d.n, q = new Uint16Array(b64(d.pos).buffer), pos = new Float32Array(3 * n);
+  ctr = [(d.lo[0] + d.hi[0]) / 2, d.lo[1], (d.lo[2] + d.hi[2]) / 2];
+  for (let i = 0; i < 3 * n; i++) { const k = i % 3; pos[i] = d.lo[k] + q[i] / 65535 * (d.hi[k] - d.lo[k]) - ctr[k]; }
+  base = b64(d.rgbh); col = new THREE.BufferAttribute(new Float32Array(3 * n), 3);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', col);
+  mat = new THREE.PointsMaterial({size: 0.12, vertexColors: true, sizeAttenuation: true}); scene.add(new THREE.Points(geo, mat));
+  const tp = new Float32Array(d.track.flat().map((v, i) => v - ctr[i % 3])), tc = new Float32Array(tp.length);
+  let s = 0; for (let i = 0; i < d.track.length; i++) { while (s + 1 < d.segstart.length && i >= d.segstart[s + 1]) s++;
+    const c = new THREE.Color().setHSL((s * 47 % 360) / 360, .8, .6); tc.set([c.r, c.g, c.b], 3 * i); }
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+  path = new THREE.Line(tg, new THREE.LineBasicMaterial({vertexColors: true})); scene.add(path);
+  const st = d.stats; $('st').textContent = `${n.toLocaleString()} points, 16 segments stitched. Seams ${st.seam_mean_m} m mean (max ${st.seam_max_m} m), GPS fit ${st.gps_rms_m} m rms, ground rises ${st.height_range_m[1] - st.height_range_m[0]} m.`;
+  topView(); recolour(); resize();
+});
+function topView() { const w = Math.max(D.hi[0] - D.lo[0], D.hi[2] - D.lo[2]); controls.target.set(0, 0, 0); camera.position.set(0, w * 0.9, w * 0.25); controls.update(); render(); }
+function streetView() { const p = D.track[Math.floor(D.track.length * 0.3)], q = D.track[Math.floor(D.track.length * 0.3) + 6];
+  controls.target.set(q[0] - ctr[0], q[1] - ctr[1], q[2] - ctr[2]); camera.position.set(p[0] - ctr[0], p[1] - ctr[1] + 6, p[2] - ctr[2]); controls.update(); render(); }
+$('top').onclick = topView; $('street').onclick = streetView;
+$('size').oninput = e => { mat.size = e.target.value / 100; render(); };
+['mode', 'gain'].forEach(id => $(id).addEventListener('input', recolour));
+$('trk').onchange = e => { path.visible = e.target.checked; render(); };
+</script><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0eac4888b55b47a4aa716977a8186904"}'></script></body></html>

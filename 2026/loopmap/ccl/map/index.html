@@ -1,0 +1,61 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Christmas Card Lane LoopMap (stitched)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>html,body,#map{height:100%;margin:0;background:#0b0d10}
+#panel{position:absolute;z-index:1000;left:10px;bottom:10px;background:rgba(15,17,20,.9);color:#dde;font:13px system-ui,sans-serif;padding:10px 12px;border-radius:8px;max-width:330px}
+#panel label{display:block;margin:4px 0} .m{color:#9aa;font-size:12px} #st{margin-top:6px}</style></head><body><div id="map"></div>
+<div id="panel"><b>Christmas Card Lane LoopMap (stitched)</b><div class="m">LoopMap point clouds (4 views per position, 2 fps), 16 segments of 50 s stitched into one: neighbours locked together through their shared cameras, GPS (and loosely GPS altitude) holding the whole.</div>
+<label>colour <select id="mode"><option value="rgb">true colour</option><option value="bright">lights only</option><option value="h">height above road</option></select></label>
+<label>point size <input id="ps" type="range" min="1" max="5" value="2"></label>
+<label>brightness <input id="gain" type="range" min="1" max="4" step="0.25" value="1.75"></label>
+<label><input type="checkbox" id="trk"> segment camera paths</label>
+<label><input type="checkbox" id="gps"> GPS track</label>
+<div class="m" id="st">loading…</div><div class="m"><a href="../" style="color:#8cf">3D view</a></div></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map', {preferCanvas: true, maxZoom: 22}).setView([0, 0], 2);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {maxNativeZoom: 16, maxZoom: 22, attribution: 'Esri, OSM'}).addTo(map);
+const $ = id => document.getElementById(id);
+let D, X, Y, R, G, B, H, N, trk, gps;
+const PtLayer = L.Layer.extend({
+  onAdd(m) { this.c = L.DomUtil.create('canvas', 'leaflet-zoom-hide'); m.getPanes().overlayPane.appendChild(this.c); m.on('moveend zoomend resize', this.draw, this); this.draw(); },
+  onRemove(m) { this.c.remove(); m.off('moveend zoomend resize', this.draw, this); },
+  draw() {
+    const m = map, sz = m.getSize(), c = this.c, tl = m.containerPointToLayerPoint([0, 0]);
+    L.DomUtil.setPosition(c, tl); c.width = sz.x; c.height = sz.y;
+    const ctx = c.getContext('2d'), img = ctx.createImageData(sz.x, sz.y), px = img.data;
+    const mode = $('mode').value, ps = +$('ps').value, gain = +$('gain').value;
+    // linear lat/lon -> container pixels (fine at street scale)
+    const o = m.latLngToContainerPoint([D.lat0, D.lon0]), e = m.latLngToContainerPoint([D.lat0, D.lon0 + 0.001]), n = m.latLngToContainerPoint([D.lat0 + 0.001, D.lon0]);
+    const kx = (e.x - o.x) / (0.001 * D.mx) / 10, ky = (n.y - o.y) / (0.001 * D.my) / 10;
+    const r0 = Math.floor((ps - 1) / 2), r1 = ps - 1 - r0;
+    for (let i = 0; i < N; i++) {
+      let r = R[i], g = G[i], b = B[i];
+      if (mode === 'bright') { if (r * .299 + g * .587 + b * .114 < 110) continue; }
+      else if (mode === 'h') { const t = Math.min(H[i] / 80, 1); r = 255 * Math.min(1, 2 * t); g = 255 * (1 - Math.abs(2 * t - 1)); b = 255 * Math.max(0, 1 - 2 * t); }
+      if (mode !== 'h') { r = Math.min(255, r * gain); g = Math.min(255, g * gain); b = Math.min(255, b * gain); }
+      const x = Math.round(o.x + X[i] * kx), y = Math.round(o.y + Y[i] * ky);
+      for (let dy = -r0; dy <= r1; dy++) { const yy = y + dy; if (yy < 0 || yy >= sz.y) continue;
+        for (let dx = -r0; dx <= r1; dx++) { const xx = x + dx; if (xx < 0 || xx >= sz.x) continue;
+          const k = (yy * sz.x + xx) * 4; px[k] = r; px[k + 1] = g; px[k + 2] = b; px[k + 3] = 255; } }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+});
+let pts;
+fetch('data.json').then(r => r.json()).then(d => {
+  D = d; N = d.n;
+  const xy = new Int32Array(Uint8Array.from(atob(d.xy), ch => ch.charCodeAt(0)).buffer), c = Uint8Array.from(atob(d.rgbh), ch => ch.charCodeAt(0));
+  X = new Int32Array(N); Y = new Int32Array(N); R = new Uint8Array(N); G = new Uint8Array(N); B = new Uint8Array(N); H = new Uint8Array(N);
+  for (let i = 0; i < N; i++) { X[i] = xy[2 * i]; Y[i] = xy[2 * i + 1]; R[i] = c[4 * i]; G[i] = c[4 * i + 1]; B[i] = c[4 * i + 2]; H[i] = c[4 * i + 3]; }
+  trk = L.layerGroup(d.segs.map((s, k) => L.polyline(s.track, {color: `hsl(${k * 47 % 360},80%,60%)`, weight: 2}).bindTooltip(`${s.name}: ${s.positions} positions, GPS fit rms ${s.rms_m} m`)));
+  gps = L.polyline(d.gps, {color: '#fff', weight: 1, opacity: .6});
+  map.fitBounds(L.polyline(d.gps).getBounds());
+  pts = new PtLayer().addTo(map);
+  const rms = d.segs.map(s => s.rms_m);
+  $('st').textContent = `${N.toLocaleString()} points from ${d.segs.length} segments · GPS fit rms ${Math.min(...rms)}–${Math.max(...rms)} m`;
+});
+['mode', 'ps', 'gain'].forEach(id => $(id).addEventListener('input', () => pts && pts.draw()));
+$('trk').addEventListener('change', e => e.target.checked ? trk.addTo(map) : trk.remove());
+$('gps').addEventListener('change', e => e.target.checked ? gps.addTo(map) : gps.remove());
+</script><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0eac4888b55b47a4aa716977a8186904"}'></script></body></html>
