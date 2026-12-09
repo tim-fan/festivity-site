@@ -1,5 +1,12 @@
 [
  {
+  "id": "ccl",
+  "name": "Christmas Card Lane (Rancho Pe\u00f1asquitos)",
+  "version": "ccl-v1-2026-12-08",
+  "desc": "6.8 mi drive \u00b7 all 611 houses on Renato, Ellingham, Twin Trails, Samantha, west Oviedo",
+  "bundle": "ccl.json"
+ },
+ {
   "id": "zone7",
   "name": "Zone 7: Rancho Pe\u00f1asquitos (Christmas Card Lane)",
   "version": "zone7-v1-2026-12-07",
