@@ -7,7 +7,9 @@
 .box{position:absolute;z-index:999;bottom:24px;left:10px;background:#fff;color:#1d1d1b;border-radius:4px;box-shadow:0 1px 5px #0006;padding:6px 10px;max-width:260px}
 .box summary{font-weight:700;cursor:pointer} .sc{padding-top:5px;margin-top:5px;border-top:1px solid #0003;font-size:12px} .ft{margin-top:8px;padding-top:5px;border-top:1px solid #0001;font-size:11px;color:#444} .box a{color:#0066cc;text-decoration:none} .leaflet-popup-content{text-align:center;margin:8px}
 .leaflet-popup-content img{width:300px;max-width:70vw;display:block;border-radius:3px;margin-bottom:4px}
-.ph{position:relative;width:300px;max-width:70vw;margin:0 auto 4px} .ph img{margin:0}
+.ph{position:relative;width:300px;max-width:70vw;margin:0 auto 4px} .ph img{margin:0;aspect-ratio:4/3;height:auto}
+@media (min-width:800px) and (hover:hover){.leaflet-popup-content img,.ph{width:450px}}
+.share{margin-top:6px;border:1px solid #bbb;background:#f6f6f6;border-radius:4px;padding:3px 12px;font:inherit;cursor:pointer}
 .ph canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:3px;pointer-events:none;display:none} body.hm .ph canvas{display:block}</style>
 <div id=map></div>
 <details class=box><summary>Trajectory Stats</summary><div class=sc>
@@ -22,12 +24,13 @@ L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{
 L.control.locate({flyTo:true}).addTo(map);
 const COL=['gray','darkred','orange','yellow'], R=[7,8,10,15], NM=['No lights detected','Lights detected','Many lights detected','Most lights detected'];
 const G=NM.map(()=>L.layerGroup()); const dbgG=L.layerGroup(), dbgL=L.layerGroup(), hl=L.layerGroup();
-M.forEach(m=>{const [la,lo,c,f,n,avg,mx,dbg]=m, g=G[c];
+const K=[];
+M.forEach((m,i)=>{const [la,lo,c,f,n,avg,mx,dbg]=m, g=G[c];
   if(c==3){L.circle([la,lo],{radius:R[c]*2.5,fillColor:'yellow',fillOpacity:.15,weight:0,interactive:false}).addTo(g);
            L.circle([la,lo],{radius:R[c]*1.6,fillColor:'yellow',fillOpacity:.35,weight:0,interactive:false}).addTo(g)}
   else if(c==2) L.circle([la,lo],{radius:R[c]*1.5,fillColor:'orange',fillOpacity:.2,weight:0,interactive:false}).addTo(g);
-  const k=L.circle([la,lo],{radius:R[c],color:COL[c],weight:c==3?0:1,fillColor:COL[c],fillOpacity:.7}).addTo(g);
-  k.bindPopup(`<div class=ph><img src="${IMG}${f}" loading=lazy>${HEAT?`<canvas data-h="${HEAT}${f.split('/').pop().replace('.jpg','.png')}"></canvas>`:''}</div>${dbg?'<b>'+dbg[dbg.length-1]+'</b><br>':''}${n} photo${n>1?'s':''} - ${NM[c]}<br>Avg: ${avg.toFixed(4)} | Max: ${mx.toFixed(4)}`,{minWidth:300});
+  const k=L.circle([la,lo],{radius:R[c],color:COL[c],weight:c==3?0:1,fillColor:COL[c],fillOpacity:.7}).addTo(g); K.push(k);
+  k.bindPopup(`<div class=ph><img src="${IMG}${f}" loading=lazy>${HEAT?`<canvas data-i="${i}"></canvas>`:''}</div>${dbg?'<b>'+dbg[dbg.length-1]+'</b><br>':''}${n} photo${n>1?'s':''} - ${NM[c]}<br>Avg: ${avg.toFixed(4)} | Max: ${mx.toFixed(4)}${HEAT?`<br><button class=share data-i="${i}">Share this house</button>`:''}`,{minWidth:300,maxWidth:470});
   if(dbg){const v=dbg.slice(0,-1); k.on('click',()=>{hl.clearLayers(); v.forEach(([a,b,oa,ob])=>{L.polyline([[a,b],[oa,ob]],{color:'#c0f',weight:2}).addTo(hl);
       L.polyline([[oa,ob],[la,lo]],{color:'#0cf',weight:1,dashArray:'3 3'}).addTo(hl); L.circleMarker([a,b],{radius:3,color:'#fff',weight:1,fillColor:'#c0f',fillOpacity:1}).addTo(hl)})});
     v.forEach(([a,b,oa,ob])=>{L.circleMarker([a,b],{radius:2,weight:0,fillColor:'#fff',fillOpacity:.6}).addTo(dbgG); L.polyline([[a,b],[oa,ob]],{color:'#c0f',weight:1,opacity:.5}).addTo(dbgL)})}
@@ -38,14 +41,25 @@ const lay={'Drive track':track}; [3,2,1,0].forEach(c=>lay[NM[c]]=G[c]);
 // festivity heat map overlay: the classifier's per-patch score drawn over the popup photo (transparent where no lights)
 const hmL=L.layerGroup(); if(HEAT) lay['Festivity heat map overlay']=hmL;
 map.on('overlayadd',e=>{if(e.layer===hmL) document.body.classList.add('hm')}); map.on('overlayremove',e=>{if(e.layer===hmL) document.body.classList.remove('hm')});
-map.on('popupopen',e=>{const c=e.popup.getElement().querySelector('canvas[data-h]'); if(!c||c.dataset.done) return; c.dataset.done=1;
-  const im=new Image(); im.onload=()=>{c.width=im.width; c.height=im.height; const x=c.getContext('2d'); x.drawImage(im,0,0);
-    const d=x.getImageData(0,0,c.width,c.height), a=d.data;
-    for(let i=0;i<a.length;i+=4){const p=a[i]/255, t=Math.min(1,Math.max(0,(p-0.15)/0.6));
-      a[i]=255; a[i+1]=Math.round(60+195*t); a[i+2]=Math.round(40*t); a[i+3]=Math.round(150*t)}
-    x.putImageData(d,0,0)}; im.src=c.dataset.h});
+const SPR={}, sprite=j=>SPR[j]||(SPR[j]=new Promise(ok=>{const im=new Image(); im.onload=()=>ok(im); im.src=HEAT+'s'+String(j).padStart(3,'0')+'.png'}));
+const link=i=>location.origin+location.pathname+'#h='+M[i][0].toFixed(6)+','+M[i][1].toFixed(6);
+map.on('popupopen',e=>{const b=e.popup.getElement().querySelector('.share'); if(b) history.replaceState(null,'',link(+b.dataset.i));
+  const c=e.popup.getElement().querySelector('canvas[data-i]'); if(!c||c.dataset.done) return; c.dataset.done=1; const i=+c.dataset.i;
+  sprite(i>>6).then(im=>{c.width=64; c.height=48; const x=c.getContext('2d'); x.drawImage(im,0,48*(i&63),64,48,0,0,64,48);
+    const d=x.getImageData(0,0,64,48), a=d.data;
+    for(let q=0;q<a.length;q+=4){const p=a[q]/255, t=Math.min(1,Math.max(0,(p-0.15)/0.6));
+      a[q]=40; a[q+1]=255; a[q+2]=90; a[q+3]=Math.round(170*t)}
+    x.putImageData(d,0,0)})});
+map.on('popupclose',()=>{if(location.hash) history.replaceState(null,'',location.pathname)});
+document.addEventListener('click',async e=>{const b=e.target.closest('.share'); if(!b) return; const url=link(+b.dataset.i);
+  try{ if(navigator.share) await navigator.share({title:document.title,url}); else {await navigator.clipboard.writeText(url); b.textContent='Link copied'} }
+  catch(_){ if(!navigator.share) prompt('Copy this link:',url) }});
 if(false){lay['Show photo origins on click (debug)']=hl; lay['Photo GPS points (debug)']=dbgG; lay['Projection lines (debug)']=dbgL}
 L.control.layers(null,lay,{collapsed:true}).addTo(map);
 map.fitBounds(L.latLngBounds(M.map(m=>[m[0],m[1]])),{padding:[30,30]});
+// shared link (#h=lat,lon): zoom to that house and open its photo
+const hm_=location.hash.match(/^#h=(-?[\d.]+),(-?[\d.]+)/);
+if(hm_){const la=+hm_[1], lo=+hm_[2]; let bi=0, bd=1e9; M.forEach((m,i)=>{const d=(m[0]-la)**2+(m[1]-lo)**2; if(d<bd){bd=d; bi=i}});
+  if(bd<1e-7){const g=G[M[bi][2]]; if(!map.hasLayer(g)) g.addTo(map); map.setView([M[bi][0],M[bi][1]],19); K[bi].openPopup()}}
 </script>
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0eac4888b55b47a4aa716977a8186904"}'></script>
