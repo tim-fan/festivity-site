@@ -23,7 +23,7 @@
 .share{border:0;background:none;padding:0;font:inherit;color:#0066cc;cursor:pointer}
 #hint{position:absolute;z-index:1000;bottom:68px;left:50%;transform:translateX(-50%);background:#fff;color:#1d1d1b;border-radius:18px;padding:7px 14px;
  font-size:14px;box-shadow:0 1px 6px #0007;white-space:nowrap;cursor:pointer;animation:hintin .6s ease-out .8s both;transition:opacity .4s}
-#hint span{margin-left:6px;color:#888} #hint.gone{opacity:0;pointer-events:none}
+#hint span{margin-left:6px;color:#888} #hint.gone{animation:none;opacity:0;pointer-events:none}
 @keyframes hintin{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 .tw{transform-box:fill-box;transform-origin:center;animation:twinkle 3s ease-in-out infinite alternate}
 @keyframes twinkle{from{transform:scale(.82);opacity:.7}to{transform:scale(1.15);opacity:1}}
@@ -74,7 +74,7 @@ map.on('popupopen',e=>{const b=e.popup.getElement().querySelector('.share'); if(
       a[q]=40; a[q+1]=255; a[q+2]=90; a[q+3]=Math.round(170*t)}
     x.putImageData(d,0,0)})});
 const hint=document.getElementById('hint'); let seen=false; try{seen=localStorage.getItem('hintSeen')==='1'}catch(_){}
-const hideHint=()=>{if(!hint) return; hint.classList.add('gone'); try{localStorage.setItem('hintSeen','1')}catch(_){}};
+const hideHint=()=>{if(!hint) return; hint.classList.add('gone'); setTimeout(()=>hint.remove(),500); try{localStorage.setItem('hintSeen','1')}catch(_){}};
 if(hint){ if(seen||location.hash.startsWith('#h=')) hint.remove(); else {hint.onclick=hideHint; map.on('popupopen',hideHint)} }
 map.on('popupclose',()=>{if(location.hash) history.replaceState(null,'',location.pathname)});
 document.addEventListener('click',async e=>{const b=e.target.closest('.share'); if(!b) return; const url=link(+b.dataset.i);
