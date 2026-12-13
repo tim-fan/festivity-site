@@ -9,7 +9,7 @@
 .leaflet-popup-content img{width:300px;max-width:70vw;display:block;border-radius:3px;margin-bottom:4px}
 .ph{position:relative;width:300px;max-width:70vw;margin:0 auto 4px} .ph img{margin:0;aspect-ratio:4/3;height:auto}
 @media (min-width:800px) and (hover:hover){.leaflet-popup-content img,.ph{width:450px}}
-.share{margin-top:6px;border:1px solid #bbb;background:#f6f6f6;border-radius:4px;padding:3px 12px;font:inherit;cursor:pointer}
+.share{border:0;background:none;padding:0;font:inherit;color:#0066cc;cursor:pointer}
 .ph canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:3px;pointer-events:none;display:none} body.hm .ph canvas{display:block}</style>
 <div id=map></div>
 <details class=box><summary>Trajectory Stats</summary><div class=sc>
@@ -30,7 +30,7 @@ M.forEach((m,i)=>{const [la,lo,c,f,n,avg,mx,dbg]=m, g=G[c];
            L.circle([la,lo],{radius:R[c]*1.6,fillColor:'yellow',fillOpacity:.35,weight:0,interactive:false}).addTo(g)}
   else if(c==2) L.circle([la,lo],{radius:R[c]*1.5,fillColor:'orange',fillOpacity:.2,weight:0,interactive:false}).addTo(g);
   const k=L.circle([la,lo],{radius:R[c],color:COL[c],weight:c==3?0:1,fillColor:COL[c],fillOpacity:.7}).addTo(g); K.push(k);
-  k.bindPopup(`<div class=ph><img src="${IMG}${f}" loading=lazy>${HEAT?`<canvas data-i="${i}"></canvas>`:''}</div>${dbg?'<b>'+dbg[dbg.length-1]+'</b><br>':''}${n} photo${n>1?'s':''} - ${NM[c]}<br>Avg: ${avg.toFixed(4)} | Max: ${mx.toFixed(4)}${HEAT?`<br><button class=share data-i="${i}">Share this house</button>`:''}`,{minWidth:300,maxWidth:470});
+  k.bindPopup(`<div class=ph><img src="${IMG}${f}" loading=lazy>${HEAT?`<canvas data-i="${i}"></canvas>`:''}</div>${dbg?'<b>'+dbg[dbg.length-1]+'</b><br>':''}${n} photo${n>1?'s':''} - ${NM[c]}<br>Avg: ${avg.toFixed(4)} | Max: ${mx.toFixed(4)}${HEAT?` · <button class=share data-i="${i}">Share link</button>`:''}`,{minWidth:300,maxWidth:470});
   if(dbg){const v=dbg.slice(0,-1); k.on('click',()=>{hl.clearLayers(); v.forEach(([a,b,oa,ob])=>{L.polyline([[a,b],[oa,ob]],{color:'#c0f',weight:2}).addTo(hl);
       L.polyline([[oa,ob],[la,lo]],{color:'#0cf',weight:1,dashArray:'3 3'}).addTo(hl); L.circleMarker([a,b],{radius:3,color:'#fff',weight:1,fillColor:'#c0f',fillOpacity:1}).addTo(hl)})});
     v.forEach(([a,b,oa,ob])=>{L.circleMarker([a,b],{radius:2,weight:0,fillColor:'#fff',fillOpacity:.6}).addTo(dbgG); L.polyline([[a,b],[oa,ob]],{color:'#c0f',weight:1,opacity:.5}).addTo(dbgL)})}
